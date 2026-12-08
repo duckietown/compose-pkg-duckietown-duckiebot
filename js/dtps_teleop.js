@@ -52,7 +52,7 @@
                 if (active) this._disarm("E-STOP");
                 else this._status(this.armed ? "driving" : "stopped", this.armed ? "Driving" : "Stopped");
             });
-            this._status("stopped", "Stopped");
+            // no initial status callback: the caller cannot hold the instance yet, its UI starts as "Stopped"
         }
 
         _status(status, text) {
