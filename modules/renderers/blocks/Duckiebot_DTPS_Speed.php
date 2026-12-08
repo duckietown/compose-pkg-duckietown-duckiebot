@@ -55,15 +55,18 @@ class Duckiebot_DTPS_Speed extends BlockRenderer {
 
     protected static function render($id, &$args) {
         $robot_name = Duckiebot::getDuckiebotName();
+        $allow_negative = !empty($args['allow_negative']);
+        $max_value = floatval($args['max_value']);
+        $min_label = $allow_negative ? sprintf("%.1f", -1 * $max_value) : "0.0";
         ?>
         <canvas class="resizable" style="width:100%; padding:6px; padding-bottom:30px"></canvas>
         <table style="width:100%; height:10px; position:relative; top:-30px">
             <tr>
-                <td style="width:35%" class="text-center">0.0</td>
+                <td style="width:35%" class="text-center"><?php echo htmlspecialchars($min_label) ?></td>
                 <td style="width:30%" class="text-center">
                     <span style="position:relative; top:-20px"><?php echo htmlspecialchars((string) $args['unit']) ?></span>
                 </td>
-                <td style="width:35%" class="text-center"><?php echo sprintf("%.1f", floatval($args['max_value'])) ?></td>
+                <td style="width:35%" class="text-center"><?php echo sprintf("%.1f", $max_value) ?></td>
             </tr>
         </table>
         <script src="<?php echo Core::getJSscriptURL('cbor.min.js', 'duckietown_duckiebot'); ?>"></script>
@@ -73,19 +76,18 @@ class Duckiebot_DTPS_Speed extends BlockRenderer {
             $(document).ready(function () {
                 let robot_name = <?php echo json_encode($robot_name, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
                 let field = <?php echo json_encode((string) $args['field'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-                let max_value = <?php echo floatval($args['max_value']) ?>;
-                let allow_negative = <?php echo $args['allow_negative'] ? 'true' : 'false' ?>;
+                let max_value = <?php echo $max_value ?>;
+                let allow_negative = <?php echo $allow_negative ? 'true' : 'false' ?>;
+                // gauge colours from the dashboard theme (Compose's chartColors has no white)
+                let styles = window.getComputedStyle(document.documentElement);
+                let blank = (styles.getPropertyValue('--r-track') || '').trim() || '#e8ebf1';
+                let fill = (styles.getPropertyValue('--r-fill') || '').trim() || window.chartColors.green;
                 let chart_config = {
                     type: 'pie',
                     data: {
                         datasets: [{
-                            data: [0.5, 0.0, 0.0, 0.5],
-                            backgroundColor: [
-                                window.chartColors.white,
-                                window.chartColors.green,
-                                window.chartColors.green,
-                                window.chartColors.white
-                            ]
+                            data: allow_negative ? [0.5, 0.0, 0.0, 0.5] : [0.0, 0.0, 0.0, 1.0],
+                            backgroundColor: [blank, fill, fill, blank]
                         }]
                     },
                     options: {
@@ -163,10 +165,11 @@ class Duckiebot_DTPS_Speed extends BlockRenderer {
                     let norm = Math.min(Math.abs(value), max_value) / max_value;
                     let data = chart_config.data.datasets[0].data;
                     if (allow_negative) {
+                        // segments: [left blank, left fill, right fill, right blank]; negative swings left
                         if (value < 0) {
-                            data[0] = 0.5; data[1] = 0.0; data[2] = norm / 2.0; data[3] = 0.5 - norm / 2.0;
-                        } else {
                             data[0] = 0.5 - norm / 2.0; data[1] = norm / 2.0; data[2] = 0.0; data[3] = 0.5;
+                        } else {
+                            data[0] = 0.5; data[1] = 0.0; data[2] = norm / 2.0; data[3] = 0.5 - norm / 2.0;
                         }
                     } else {
                         data[0] = 0.0; data[1] = norm; data[2] = 0.0; data[3] = 1.0 - norm;
