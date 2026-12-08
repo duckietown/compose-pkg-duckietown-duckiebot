@@ -100,12 +100,7 @@
                 "modern_architecture" : {
                     "type" : "boolean",
                     "default" : true,
-                    "details" : "Use redesigned Architecture layout + rosbridge fallback. false → legacy full-bleed page."
-                },
-                "architecture_rosbridge_fallback" : {
-                    "type" : "boolean",
-                    "default" : true,
-                    "details" : "If /ros HTTP API is down, build Architecture graph via rosbridge /rosapi."
+                    "details" : "Use redesigned Architecture layout. false → legacy full-bleed page."
                 },
                 "simplify_robot_settings" : {
                     "type" : "boolean",

@@ -6,7 +6,7 @@ can restore previous behaviour without digging through git history.
 | File | Restores | Feature flag (default) |
 |---|---|---|
 | `info_chartjs_overview.php` | Overview with Chart.js donut / semi-dial gauges | `robot_ui/modern_overview` = **true** → new UI; set **false** to use this file |
-| `architecture_fullbleed.php` | Architecture full-bleed table layout, ROS HTTP API only | `robot_ui/modern_architecture` = **true** → new UI; set **false** to use this file |
+| `architecture_fullbleed.php` | Architecture full-bleed table layout (graph read from the DTPS switchboard) | `robot_ui/modern_architecture` = **true** → new UI; set **false** to use this file |
 
 Flags are defined and documented in [`../ui_features.php`](../ui_features.php).
 

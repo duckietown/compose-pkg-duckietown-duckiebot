@@ -1,7 +1,8 @@
 <?php
 /**
  * LEGACY IMPLEMENTATION - do not delete.
- * Pre-redesign Robot → Architecture tab (full-bleed layout, ROS HTTP API only).
+ * Pre-redesign Robot → Architecture tab (full-bleed layout). The graph is read from the
+ * robot's DTPS switchboard (js/agraph_dtps.js).
  * Loaded when RobotUIFeatures::modern_architecture() === false.
  * Flag: robot_ui/modern_architecture (default true).
  * @see ../ui_features.php
@@ -399,18 +400,6 @@ $min_canvas_width_px = 970 - 2 * $sides_size_px;
         window._architecture_graph.options
     );
 
-    // helper functions
-    function agraph_ros_api(callback, group, action, selector = '', arguments = {}) {
-        let hostname = "<?php echo Core::getSetting(
-            'ros_api/hostname', 'duckietown_duckiebot', Duckiebot::getDuckiebotHostname()
-        ) ?>";
-        let url = 'http://{0}/ros/{1}/{2}/{3}{4}'.format(
-            hostname, group, action, selector, $.param(arguments)
-        );
-        // remove trailing slashes
-        url = url.replace(/\/+$/, "");
-        callExternalAPI(url, 'GET', 'json', false, false, callback, true, true);
-    }
 
     // node selection
     function _agraph_on_node_selection_change(params) {
@@ -516,9 +505,12 @@ $min_canvas_width_px = 970 - 2 * $sides_size_px;
             // perform clustering
             agraph_perform_clustering();
         }
-        // fetch ROS graph
+        // fetch the graph from the robot's DTPS switchboard
         if (force) {
-            agraph_ros_api(refresh, 'graph', '');
+            agraph_dtps_graph(<?php echo json_encode(Duckiebot::getDuckiebotName()) ?>).then(refresh).catch(function (error) {
+                console.log('Cannot read the DTPS switchboard: ', error);
+                openAlert('danger', 'Cannot read the robot architecture from the DTPS switchboard: ' + error.message);
+            });
         } else {
             refresh();
         }
@@ -710,3 +702,6 @@ $min_canvas_width_px = 970 - 2 * $sides_size_px;
         src="<?php echo Core::getJSscriptURL('agraph_inspector.js', 'duckietown_duckiebot') ?>"
         type="text/javascript">
 </script>
+<script src="<?php echo Core::getJSscriptURL('cbor.min.js', 'duckietown_duckiebot') ?>"></script>
+<script src="<?php echo Core::getJSscriptURL('dtps_client.js', 'duckietown_duckiebot') ?>"></script>
+<script src="<?php echo Core::getJSscriptURL('agraph_dtps.js', 'duckietown_duckiebot') ?>"></script>
