@@ -2,7 +2,6 @@
 use \system\classes\Core;
 use \system\classes\Configuration;
 use \system\classes\Database;
-use \system\packages\ros\ROS;
 use \system\packages\duckietown_duckiebot\Duckiebot;
 ?>
 
@@ -18,18 +17,39 @@ use \system\packages\duckietown_duckiebot\Duckiebot;
 </span>
 
 <?php
-// TODO: get these from ROS param
-$v_gain = 0.5;
-$omega_gain = 8.3;
-$sensitivity = 0.5;
 $output_commands_hz = 10.0;
 $vehicle_name = Duckiebot::getDuckiebotName();
-
-// apply sensitivity
-$omega_gain *= $sensitivity;
 ?>
 
+<script src="<?php echo Core::getJSscriptURL('cbor.min.js', 'duckietown_duckiebot'); ?>"></script>
+<script src="<?php echo Core::getJSscriptURL('dtps_client.js', 'duckietown_duckiebot'); ?>"></script>
+<script src="<?php echo Core::getJSscriptURL('robot_calibration.js', 'duckietown_duckiebot'); ?>"></script>
+<script src="<?php echo Core::getJSscriptURL('dtps_teleop.js', 'duckietown_duckiebot'); ?>"></script>
+
 <script type="text/javascript">
+
+  // The robot is driven over DTPS through the shared teleop engine (js/dtps_teleop.js): wheel PWM
+  // commands go straight to the wheels driver, in order, and taking over waits for the robot to
+  // acknowledge that the autopilot is off. No ROS stack is needed.
+  window.mission_control_teleop = DTPSTeleop.create(<?php echo json_encode($vehicle_name) ?>, {
+    hz: <?php echo intval($output_commands_hz) ?>,
+    onStatus: function (status, text) {
+      if (status === 'driving') {
+        $('#vehicle_driving_mode_status').html('Manual');
+      } else if (status === 'wait') {
+        $('#vehicle_driving_mode_status').html(text);
+      } else {
+        // released, or stopped by the robot (e-stop): the autopilot is not restored automatically
+        $('#vehicle_driving_mode_status').html(text);
+        if ($('#vehicle_driving_mode_toggle').prop('checked')) {
+          // the change handler below releases again: harmless, the engine is already disarmed
+          $('#vehicle_driving_mode_toggle').bootstrapToggle('off');
+        }
+        document.documentElement.classList.remove('dt-manual-drive');
+      }
+    }
+  });
+  window.mission_control_teleop.speed = 1.0;
 
   // define the list of keys that can be used to drive the vehicle
   window.mission_control_Keys = {
@@ -55,66 +75,51 @@ $omega_gain *= $sensitivity;
 
   // capture keyboard events (and update buffer accordingly)
   function key_cb(e){
-    if (window.mission_control_Mode != 'manual')
+    if (!window.mission_control_teleop.armed)
       return;
     // space and arrow keys
     if([32, 37, 38, 39, 40].indexOf(e.keyCode) > -1) {
       e.preventDefault();
       window.mission_control_keyMap[e.keyCode] = e.type == "keydown";
+      update_command();
     }
   }//key_cb
 
-  // define the callback function that turns the key_map into a ROS message
-  function publish_command(){
-    if (window.mission_control_Mode != 'manual')
-      return;
-    if (window.mission_control_cmdVel == undefined)
-      return;
-    keys = window.mission_control_Keys;
-    key_map = window.mission_control_keyMap;
-    // compute linear/angular speeds
-    v_gain = <?php echo $v_gain ?>;
-    omega_gain = <?php echo $omega_gain ?>;
-    v_val = Math.min(key_map[keys.UP_ARROW] + key_map[keys.W], 1) - Math.min(key_map[keys.DOWN_ARROW] + key_map[keys.S], 1);
-    omega_val = Math.min(key_map[keys.LEFT_ARROW] + key_map[keys.A], 1) - Math.min(key_map[keys.RIGHT_ARROW] + key_map[keys.D], 1);
-    // create a message
-    var car_cmd = new ROSLIB.Message({
-      v : v_val * v_gain,
-      omega : omega_val * omega_gain
-    });
-    // publish message
-    window.mission_control_cmdVel.publish(car_cmd);
-  }//publish_command
+  // turn the key_map into the teleop target (the engine streams the wheel commands)
+  function update_command(){
+    let keys = window.mission_control_Keys;
+    let key_map = window.mission_control_keyMap;
+    let v_val = Math.min(key_map[keys.UP_ARROW] + key_map[keys.W], 1) - Math.min(key_map[keys.DOWN_ARROW] + key_map[keys.S], 1);
+    let omega_val = Math.min(key_map[keys.LEFT_ARROW] + key_map[keys.A], 1) - Math.min(key_map[keys.RIGHT_ARROW] + key_map[keys.D], 1);
+    window.mission_control_teleop.drive(v_val, omega_val);
+  }//update_command
 
-  // publish command at regular rate
-  $(document).on('<?php echo ROS::$ROSBRIDGE_CONNECTED ?>', function(e){
-    // define the output topic
-    window.mission_control_cmdVel = new ROSLIB.Topic({
-      ros : window.ros,
-      name : '/<?php echo $vehicle_name ?>/joy_mapper_node/car_cmd',
-      messageType : 'duckietown_msgs/Twist2DStamped',
-      queue_size : 1
-    });
+  $(document).ready(function() {
     // attach listeners to key events
     window.addEventListener("keyup", key_cb, false);
     window.addEventListener("keydown", key_cb, false);
-    // start publishing commands to the vehicle
-    setInterval(publish_command, <?php echo intval(1000.0 / $output_commands_hz) ?>);
-  });
-
-  $(document).ready(function() {
-    window.mission_control_Mode = 'autonomous';
+    window.addEventListener("blur", function () {
+      for (let key in window.mission_control_keyMap) window.mission_control_keyMap[key] = false;
+      update_command();
+    });
   });
 
   $('#vehicle_driving_mode_toggle').change(function(){
     if ($(this).prop('checked')){
-      document.documentElement.classList.add('dt-manual-drive');
-      $('#vehicle_driving_mode_status').html('Manual');
-      window.mission_control_Mode = 'manual';
+      // taking over disables the autopilot (e.g. stops lane following); driving starts once the
+      // robot acknowledged it
+      $('#vehicle_driving_mode_status').html('Taking over…');
+      window.mission_control_teleop.takeover().then(function () {
+        document.documentElement.classList.add('dt-manual-drive');
+      }).catch(function (error) {
+        console.warn('Takeover failed: ', error);
+        $('#vehicle_driving_mode_status').html('Takeover failed');
+        $('#vehicle_driving_mode_toggle').bootstrapToggle('off');
+      });
     }else{
-      document.documentElement.classList.remove('dt-manual-drive');
-      $('#vehicle_driving_mode_status').html('Autonomous');
-      window.mission_control_Mode = 'autonomous';
+      // release the wheels; the status reads "Stopped": the autopilot stays off
+      for (let key in window.mission_control_keyMap) window.mission_control_keyMap[key] = false;
+      window.mission_control_teleop.release();
     }
   });
 

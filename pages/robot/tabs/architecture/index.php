@@ -2,13 +2,12 @@
 /**
  * Modern Architecture tab (default).
  *
- * Compact 1040px layout (consistent with other robot tabs) and rosbridge
- * fallback when the ROS HTTP API (/ros → :8084) is unavailable.
+ * Compact 1040px layout (consistent with other robot tabs). The graph is built from the
+ * robot's DTPS switchboard (js/agraph_dtps.js): no ROS stack (or rosbridge) is needed.
  *
  * Legacy full-bleed implementation preserved at:
  *   pages/robot/legacy/architecture_fullbleed.php
  * Toggle via RobotUIFeatures::modern_architecture() / robot_ui/modern_architecture.
- * Rosbridge fallback: RobotUIFeatures::architecture_rosbridge_fallback().
  *
  * @see ../../ui_features.php
  */
@@ -17,21 +16,11 @@
 # @Last modified by:   afdaniele
 
 use \system\classes\Core;
-use \system\packages\ros\ROS;
 use \system\packages\duckietown_duckiebot\Duckiebot;
 
 require_once dirname(__DIR__, 2) . '/ui_features.php';
 
-$dbot_hostname = Duckiebot::getDuckiebotHostname();
-$ros_hostname = ROS::sanitize_hostname($dbot_hostname);
-$connected_evt = ROS::get_event(ROS::$ROSBRIDGE_CONNECTED, $ros_hostname);
-
-// Rosbridge is required when HTTP /ros API is down (common when nothing
-// listens on device-proxy upstream :8084). Gated by feature flag.
-$arch_rosbridge_fallback = RobotUIFeatures::architecture_rosbridge_fallback();
-if ($arch_rosbridge_fallback) {
-    ROS::connect($ros_hostname);
-}
+$robot_name = Duckiebot::getDuckiebotName();
 
 $height_px = 560;
 ?>
@@ -274,7 +263,7 @@ $height_px = 560;
     <div class="robot-architecture-status is-wait" id="_architecture_status">
         <span class="arch-status-msg">
             <i class="fa fa-spinner fa-pulse" aria-hidden="true"></i>
-            Loading ROS graph…
+            Loading graph…
         </span>
         <button type="button" class="robot-btn robot-btn-ghost robot-btn-xs" id="_architecture_reload_btn">
             <i class="fa fa-refresh" aria-hidden="true"></i> Reload
@@ -414,7 +403,7 @@ $height_px = 560;
             <div id="_graph_canvas"></div>
             <div id="_architecture_empty">
                 <div><i class="fa fa-sitemap" style="font-size:var(--r-fs-icon, 24px); opacity:0.45"></i></div>
-                <div id="_architecture_empty_msg">Waiting for ROS graph…</div>
+                <div id="_architecture_empty_msg">Waiting for the graph…</div>
                 <button type="button" class="robot-btn robot-btn-ghost robot-btn-sm" id="_architecture_empty_reload">
                     Try again
                 </button>
@@ -468,9 +457,7 @@ $height_px = 560;
         }
     };
     window._architecture_graph.source = null;
-    window._architecture_graph.ros_hostname = <?php echo json_encode($ros_hostname) ?>;
-    window._architecture_graph.connected_evt = <?php echo json_encode($connected_evt) ?>;
-    window._architecture_graph.rosbridge_fallback = <?php echo $arch_rosbridge_fallback ? 'true' : 'false' ?>;
+    window._architecture_graph.robot_name = <?php echo json_encode($robot_name) ?>;
     window._architecture_graph._loading = false;
     window._architecture_graph._loaded_ok = false;
 
@@ -643,234 +630,7 @@ $height_px = 560;
         el.toggleClass('is-visible', !!visible);
     }
 
-    function agraph_ros_api(callback, on_error) {
-        let hostname = "<?php echo Core::getSetting(
-            'ros_api/hostname', 'duckietown_duckiebot', Duckiebot::getBrowserRobotHostname()
-        ) ?>";
-        let url = 'http://{0}/ros/graph'.format(hostname);
-        $.ajax({
-            url: url,
-            method: 'GET',
-            dataType: 'json',
-            timeout: 8000,
-            success: function(res) {
-                if (res && res.status === 'ok' && res.data) {
-                    callback(res);
-                } else if (typeof on_error === 'function') {
-                    on_error(res && res.message ? res.message : 'ROS API returned an error');
-                }
-            },
-            error: function(xhr) {
-                if (typeof on_error === 'function') {
-                    on_error('ROS API unavailable (HTTP ' + (xhr.status || '?') + ')');
-                }
-            }
-        });
-    }
-
-    function agraph_call_rosapi(ros, name, serviceType, args) {
-        return new Promise(function(resolve, reject) {
-            let client = new ROSLIB.Service({
-                ros: ros,
-                name: name,
-                serviceType: serviceType
-            });
-            let settled = false;
-            let timer = setTimeout(function() {
-                if (settled) return;
-                settled = true;
-                reject('Timeout calling ' + name);
-            }, 10000);
-            client.callService(new ROSLIB.ServiceRequest(args || {}), function(result) {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timer);
-                resolve(result);
-            }, function(err) {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timer);
-                reject(err || ('Service failed: ' + name));
-            });
-        });
-    }
-
-    function agraph_map_pool(items, limit, worker) {
-        return new Promise(function(resolve, reject) {
-            if (!items.length) {
-                resolve([]);
-                return;
-            }
-            let index = 0;
-            let active = 0;
-            let done = 0;
-            let results = new Array(items.length);
-            let failed = false;
-
-            function pump() {
-                if (failed) return;
-                while (active < limit && index < items.length) {
-                    (function(i) {
-                        active++;
-                        Promise.resolve(worker(items[i], i)).then(function(result) {
-                            results[i] = result;
-                            active--;
-                            done++;
-                            if (done === items.length) resolve(results);
-                            else pump();
-                        }).catch(function(err) {
-                            failed = true;
-                            reject(err);
-                        });
-                    })(index++);
-                }
-            }
-            pump();
-        });
-    }
-
-    function agraph_wait_for_rosbridge(timeout_ms) {
-        return new Promise(function(resolve, reject) {
-            let hostname = window._architecture_graph.ros_hostname;
-            let ros = (window.ros && window.ros[hostname]) ? window.ros[hostname] : null;
-            if (ros && ros.isConnected) {
-                resolve(ros);
-                return;
-            }
-            let finished = false;
-            let timer = setTimeout(function() {
-                if (finished) return;
-                finished = true;
-                reject('Rosbridge connect timeout');
-            }, timeout_ms || 12000);
-            $(document).one(window._architecture_graph.connected_evt, function() {
-                if (finished) return;
-                finished = true;
-                clearTimeout(timer);
-                let connected = (window.ros && window.ros[hostname]) ? window.ros[hostname] : null;
-                if (connected) resolve(connected);
-                else reject('Rosbridge connected but handle missing');
-            });
-        });
-    }
-
-    function agraph_build_from_rosapi(nodes, topic_types, publishers_by_topic, subscribers_by_topic) {
-        let data = {
-            graph: {
-                nodes: nodes.slice(),
-                edges: {
-                    node_to_node: [],
-                    node_to_topic: [],
-                    topic_to_topic: [],
-                    topic_to_node: []
-                }
-            },
-            nodes: {},
-            topics: {}
-        };
-
-        nodes.forEach(function(node) {
-            let parts = node.split('/').filter(Boolean);
-            data.nodes[node] = {
-                enabled: true,
-                health_value: 1.0,
-                health_reason: 'From rosbridge',
-                module_type: parts.length > 1 ? parts[parts.length - 1] : node,
-                module_instance: parts.length > 1 ? parts[0] : 'local',
-                machine: 'local',
-                type: 'node',
-                status: 'running'
-            };
-        });
-
-        Object.keys(topic_types).forEach(function(topic) {
-            data.topics[topic] = {
-                type: topic_types[topic] || 'unknown',
-                frequency: 0,
-                bandwidth: 0,
-                health_value: 1.0
-            };
-            let pubs = publishers_by_topic[topic] || [];
-            let subs = subscribers_by_topic[topic] || [];
-            pubs.forEach(function(node) {
-                if (data.nodes[node]) {
-                    data.graph.edges.node_to_topic.push({ from: node, to: topic });
-                }
-            });
-            subs.forEach(function(node) {
-                if (data.nodes[node]) {
-                    data.graph.edges.topic_to_node.push({ from: topic, to: node });
-                }
-            });
-            pubs.forEach(function(from_node) {
-                subs.forEach(function(to_node) {
-                    if (data.nodes[from_node] && data.nodes[to_node]) {
-                        data.graph.edges.node_to_node.push({
-                            from: from_node,
-                            to: to_node,
-                            middle: topic
-                        });
-                    }
-                });
-            });
-        });
-
-        return { status: 'ok', data: data };
-    }
-
-    function agraph_load_via_rosbridge() {
-        agraph_set_status('wait', 'Waiting for rosbridge…');
-        return agraph_wait_for_rosbridge(12000).then(function(ros) {
-            agraph_set_status('wait', 'Loading graph via rosbridge…');
-
-            // Prefer global /rosapi/*; fall back to vehicle-namespaced services.
-            let hostname = window._architecture_graph.ros_hostname;
-            let prefixes = ['/rosapi', '/' + String(hostname).split('.')[0] + '/rosapi'];
-
-            function try_prefix(prefix) {
-                return agraph_call_rosapi(ros, prefix + '/nodes', 'rosapi/Nodes')
-                    .then(function(nodes_res) {
-                        return agraph_call_rosapi(ros, prefix + '/topics', 'rosapi/Topics')
-                            .then(function(topics_res) {
-                                return { prefix: prefix, nodes_res: nodes_res, topics_res: topics_res };
-                            });
-                    });
-            }
-
-            return try_prefix(prefixes[0]).catch(function() {
-                return try_prefix(prefixes[1]);
-            }).then(function(bundle) {
-                let nodes = bundle.nodes_res.nodes || [];
-                let topics = bundle.topics_res.topics || [];
-                let types = bundle.topics_res.types || [];
-                let topic_types = {};
-                topics.forEach(function(t, i) {
-                    topic_types[t] = types[i] || 'unknown';
-                });
-
-                let pub_map = {};
-                let sub_map = {};
-                agraph_set_status(
-                    'wait',
-                    'Resolving publishers/subscribers for {0} topics…'.format(topics.length)
-                );
-
-                return agraph_map_pool(topics, 8, function(topic) {
-                    return Promise.all([
-                        agraph_call_rosapi(ros, bundle.prefix + '/publishers', 'rosapi/Publishers', { topic: topic })
-                            .catch(function() { return { publishers: [] }; }),
-                        agraph_call_rosapi(ros, bundle.prefix + '/subscribers', 'rosapi/Subscribers', { topic: topic })
-                            .catch(function() { return { subscribers: [] }; })
-                    ]).then(function(pair) {
-                        pub_map[topic] = pair[0].publishers || [];
-                        sub_map[topic] = pair[1].subscribers || [];
-                    });
-                }).then(function() {
-                    return agraph_build_from_rosapi(nodes, topic_types, pub_map, sub_map);
-                });
-            });
-        });
-    }
+    // the graph is read from the robot's DTPS switchboard, see js/agraph_dtps.js
 
     function _agraph_on_node_selection_change(params) {
         window._architecture_graph.inspector.current.node = null;
@@ -946,14 +706,11 @@ $height_px = 560;
         let n = Object.keys(res.data.nodes || {}).length;
         let t = Object.keys(res.data.topics || {}).length;
         if (n === 0 && t === 0) {
-            agraph_set_empty(true, 'ROS graph is empty - no nodes or topics found.');
+            agraph_set_empty(true, 'The graph is empty - no nodes or topics found on the switchboard.');
             agraph_set_status('bad', 'Empty graph (' + source + ')');
         } else {
             agraph_set_empty(false);
-            let note = source === 'rosbridge'
-                ? ' · Health/freq metrics limited without ROS API'
-                : '';
-            agraph_set_status('ok', 'Loaded {0} nodes · {1} topics via {2}{3}'.format(n, t, source, note));
+            agraph_set_status('ok', 'Loaded {0} nodes · {1} topics via {2}'.format(n, t, source));
             setTimeout(function() {
                 try { window._architecture_graph.network.fit({ animation: false }); } catch (e) {}
             }, 400);
@@ -970,44 +727,25 @@ $height_px = 560;
         if (window._architecture_graph._loading) return;
         window._architecture_graph._loading = true;
 
-        agraph_set_status('wait', 'Loading ROS graph…');
-        agraph_set_empty(true, 'Fetching ROS graph…');
+        agraph_set_status('wait', 'Loading graph…');
+        agraph_set_empty(true, 'Reading the DTPS switchboard…');
 
         function done() {
             window._architecture_graph._loading = false;
         }
 
-        agraph_ros_api(function(res) {
-            agraph_apply_loaded(res, 'ROS API');
-            done();
-        }, function(err) {
-            // Optional rosbridge fallback (robot_ui/architecture_rosbridge_fallback).
-            if (!window._architecture_graph.rosbridge_fallback) {
-                agraph_set_empty(true, 'ROS HTTP API unavailable. Enable robot_ui/architecture_rosbridge_fallback or restore the /ros service on :8084.');
-                agraph_set_status('bad', String(err));
-                done();
-                return;
-            }
-            agraph_set_status('wait', err + ' - trying rosbridge…');
-            agraph_load_via_rosbridge().then(function(res) {
-                agraph_apply_loaded(res, 'rosbridge');
-            }).catch(function(bridge_err) {
-                agraph_set_empty(true, 'Could not load Architecture. ROS HTTP API is down and rosbridge fallback failed.');
-                agraph_set_status('bad', String(bridge_err));
-            }).then(done);
-        });
+        agraph_dtps_graph(window._architecture_graph.robot_name).then(function(res) {
+            agraph_apply_loaded(res, 'DTPS switchboard');
+        }).catch(function(err) {
+            console.log('Cannot read the DTPS switchboard: ', err);
+            agraph_set_empty(true, 'Could not load the Architecture: the DTPS switchboard is not reachable.');
+            agraph_set_status('bad', String(err && err.message ? err.message : err));
+        }).then(done);
     }
 
     $(document).ready(function () {
         agraph_load_query_from_browser();
         agraph_refresh(true);
-    });
-
-    // Retry only if initial load failed and bridge connects later.
-    $(document).on(<?php echo json_encode($connected_evt) ?>, function() {
-        if (!window._architecture_graph._loaded_ok && !window._architecture_graph._loading) {
-            agraph_refresh(true);
-        }
     });
 
     $('#_architecture_reload_btn, #_architecture_empty_reload').on('click', function() {
@@ -1191,3 +929,6 @@ $height_px = 560;
         src="<?php echo Core::getJSscriptURL('agraph_inspector.js', 'duckietown_duckiebot') ?>"
         type="text/javascript">
 </script>
+<script src="<?php echo Core::getJSscriptURL('cbor.min.js', 'duckietown_duckiebot') ?>"></script>
+<script src="<?php echo Core::getJSscriptURL('dtps_client.js', 'duckietown_duckiebot') ?>"></script>
+<script src="<?php echo Core::getJSscriptURL('agraph_dtps.js', 'duckietown_duckiebot') ?>"></script>

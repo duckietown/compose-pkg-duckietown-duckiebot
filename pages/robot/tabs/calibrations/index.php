@@ -1,19 +1,10 @@
 <?php
 
-use \system\packages\ros\ROS;
 use \system\packages\duckietown_duckiebot\Duckiebot;
 
 $robot_name = Duckiebot::getDuckiebotName();
 $robot_type = Duckiebot::getRobotType();
-// TODO: these might not be needed anymore
-$robot_hostname = Duckiebot::getBrowserRobotHostname();
-$ros_hostname = ROS::sanitize_hostname($robot_hostname);
-
-$connected_evt = ROS::get_event(ROS::$ROSBRIDGE_CONNECTED, $ros_hostname);
-$error_evt = ROS::get_event(ROS::$ROSBRIDGE_ERROR, $ros_hostname);
-$closed_evt = ROS::get_event(ROS::$ROSBRIDGE_CLOSED, $ros_hostname);
-
-ROS::connect($ros_hostname);
+// everything on this page goes through the robot's files API: no ROS (or rosbridge) is needed
 ?>
 
 <style type="text/css">
@@ -245,38 +236,14 @@ $open_calibration = "camera_intrinsic";
 
 
 <script type="text/javascript">
-    $(document).on("<?php echo $connected_evt ?>", function (evt) {
-        console.log('Connected to websocket server.');
-        if (typeof robot_set_bridge_status === 'function') {
-            robot_set_bridge_status('ok', '<i class="fa fa-check-circle" aria-hidden="true"></i> Bridge connected');
+    // everything on this page goes through the robot's files API: show its status
+    function _set_api_status(reachable) {
+        if (reachable) {
+            robot_set_bridge_status('ok', '<i class="fa fa-check-circle" aria-hidden="true"></i> Files API connected');
         } else {
-            $('#vehicle_bridge_status').html(
-                '<i class="fa fa-check-circle" aria-hidden="true"></i> Bridge: <strong>Connected</strong>'
-            );
+            robot_set_bridge_status('bad', '<i class="fa fa-times-circle" aria-hidden="true"></i> Files API error');
         }
-    });
-
-    $(document).on("<?php echo $error_evt ?>", function (evt, error) {
-        console.log('Error connecting to websocket server: ', error);
-        if (typeof robot_set_bridge_status === 'function') {
-            robot_set_bridge_status('bad', '<i class="fa fa-times-circle" aria-hidden="true"></i> Bridge error');
-        } else {
-            $('#vehicle_bridge_status').html(
-                '<i class="fa fa-times-circle" aria-hidden="true"></i> Bridge: <strong>Error</strong>'
-            );
-        }
-    });
-
-    $(document).on("<?php echo $closed_evt ?>", function (evt) {
-        console.log('Connection to websocket server closed.');
-        if (typeof robot_set_bridge_status === 'function') {
-            robot_set_bridge_status('bad', '<i class="fa fa-power-off" aria-hidden="true"></i> Bridge closed');
-        } else {
-            $('#vehicle_bridge_status').html(
-                '<i class="fa fa-power-off" aria-hidden="true"></i> Bridge: <strong>Closed</strong>'
-            );
-        }
-    });
+    }
     
     let _backup_row = `
         <tr>
@@ -306,6 +273,7 @@ $open_calibration = "camera_intrinsic";
     }
     
     function _on_info_success (calib_type, data) {
+        _set_api_status(true);
         $('#{0}_{1}'.format([calib_type, 'exists'])).html(exists_icon(data.exists));
         $('#{0}_{1}'.format([calib_type, 'status'])).html(exists_icon(data.exists));
         $('#{0}_{1}'.format([calib_type, 'date'])).html(data.time || "(none)");
@@ -317,6 +285,7 @@ $open_calibration = "camera_intrinsic";
     }
     
     function _on_info_error (calib_type, _) {
+        _set_api_status(false);
         $('#{0}_{1}'.format([calib_type, 'status'])).html("(error)");
         $('#{0}_{1}'.format([calib_type, 'exists'])).html("(error)");
         $('#{0}_{1}'.format([calib_type, 'date'])).html("(error)");

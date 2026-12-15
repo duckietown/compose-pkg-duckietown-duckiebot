@@ -6,11 +6,11 @@
 					"rows": 4,
 					"cols": 8
 				},
-				"renderer": "SensorMsgs_CompressedImage",
+				"renderer": "Duckiebot_DTPS_Camera",
 				"title": "Camera",
-				"subtitle": "\/camera_node\/image\/compressed",
+				"subtitle": "sensor/camera/front_center/jpeg",
 				"args": {
-					"topic": "~/camera_node\/image\/compressed",
+					"topic": "sensor/camera/front_center/jpeg",
 					"fps": 10,
 					"style": "cover",
 					"position": "center center",
@@ -22,12 +22,11 @@
 					"rows": 3,
 					"cols": 8
 				},
-				"renderer": "Duckiebot_KeyboardController",
+				"renderer": "Duckiebot_DTPS_KeyboardController",
 				"title": "Keyboard Controller",
 				"subtitle": "WASD / D-pad · IMU · ToF · wheels",
 				"args": {
-					"ros_hostname": "",
-					"hz": 50
+					"hz": 20
 				}
 			},
 			{
@@ -35,25 +34,23 @@
 					"rows": 2,
 					"cols": 8
 				},
-				"renderer": "Duckiebot_LEDController",
+				"renderer": "Duckiebot_DTPS_LEDController",
 				"title": "LED Colours",
 				"subtitle": "Front / back · presets · live publish",
-				"args": {
-					"ros_hostname": ""
-				}
+				"args": {}
 			},
 			{
 				"shape": {
 					"rows": 2,
 					"cols": 4
 				},
-				"renderer": "DuckietownMsgs_WheelsCmdStamped",
+				"renderer": "Duckiebot_DTPS_WheelsPWM",
 				"title": "Motor speed",
-				"subtitle": "\/wheels_driver_node\/wheels_cmd_executed",
+				"subtitle": "actuator/wheels/base/pwm_executed",
 				"args": {
-					"topic": "~/wheels_driver_node\/wheels_cmd_executed",
+					"topic": "actuator/wheels/base/pwm_executed",
 					"fps": 5,
-					"max_value": 0.4
+					"max_value": 1.0
 				}
 			},
 			{
@@ -61,14 +58,13 @@
 					"rows": 2,
 					"cols": 2
 				},
-				"renderer": "Duckiebot_Twist2DStamped",
+				"renderer": "Duckiebot_DTPS_Speed",
 				"title": "Speed - Angular",
-				"subtitle": "\/kinematics_node\/velocity",
+				"subtitle": "wheel encoders",
 				"args": {
-					"topic": "~/kinematics_node\/velocity",
-					"fps": 5,
 					"field": "omega",
-					"unit": "rad\/s",
+					"fps": 5,
+					"unit": "rad/s",
 					"max_value": 8,
 					"allow_negative": true
 				}
@@ -78,20 +74,18 @@
 					"rows": 2,
 					"cols": 2
 				},
-				"renderer": "Duckiebot_Twist2DStamped",
+				"renderer": "Duckiebot_DTPS_Speed",
 				"title": "Speed - Linear",
-				"subtitle": "\/kinematics_node\/velocity",
+				"subtitle": "wheel encoders",
 				"args": {
-					"topic": "~/kinematics_node\/velocity",
-					"fps": 5,
 					"field": "v",
-					"unit": "m\/s",
+					"fps": 5,
+					"unit": "m/s",
 					"max_value": 0.4,
 					"allow_negative": true
 				}
 			}
 		]
 	},
-	"_metadata": [
-	]
+	"_metadata": []
 }

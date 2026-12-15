@@ -101,9 +101,9 @@ class RobotUIFeatures
     }
 
     /**
-     * Use the redesigned Architecture tab (1040px grid + rosbridge fallback).
+     * Use the redesigned Architecture tab (1040px grid).
      * When false, loads pages/robot/legacy/architecture_fullbleed.php
-     * (full-bleed table layout, ROS HTTP API only).
+     * (full-bleed table layout). Both read the graph from the DTPS switchboard.
      *
      * Default: true
      * Setting: robot_ui/modern_architecture
@@ -112,23 +112,6 @@ class RobotUIFeatures
     public static function modern_architecture()
     {
         return self::flag('MODERN_ARCHITECTURE', 'modern_architecture', true);
-    }
-
-    /**
-     * When modern Architecture is on and /ros HTTP API (port 8084) is down,
-     * build the graph from rosbridge /rosapi services.
-     *
-     * Default: true
-     * Setting: robot_ui/architecture_rosbridge_fallback
-     * Define:  ROBOT_UI_ARCHITECTURE_ROSBRIDGE_FALLBACK
-     */
-    public static function architecture_rosbridge_fallback()
-    {
-        return self::flag(
-            'ARCHITECTURE_ROSBRIDGE_FALLBACK',
-            'architecture_rosbridge_fallback',
-            true
-        );
     }
 
     /**

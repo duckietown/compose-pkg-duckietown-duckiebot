@@ -2,6 +2,10 @@
 /**
  * Mission Control tab - status bar / bridge pill chrome polish.
  * Grid fills the content pane so 8-column blocks (camera) span the row.
+ *
+ * The default Duckiebot mission only uses `Duckiebot_DTPS_*` blocks, which read the robot's
+ * DTPS switchboard directly: no ROS stack (or rosbridge) is needed. Missions made of ROS blocks
+ * keep working through rosbridge.
  */
 use \system\classes\Core;
 use \system\classes\Database;
@@ -43,6 +47,31 @@ $sizes = [ // allowed block sizes
 
 // open DB of missions
 $db = new Database($mission_db_package, $mission_db, $missions_regex);
+
+// The packaged default mission is copied into the missions database (a persistent volume) only
+// when the database is first created, so robots updated from an older release keep the old,
+// ROS-based default mission. Replace it with the current (DTPS-based) one, but only if it is
+// still identical to one of the previously packaged defaults, i.e., never touch user changes.
+if ($robot_type == "duckiebot" && $db->key_exists("default")) {
+  $_pkg_dir = Core::getPackageRootDir("duckietown_duckiebot");
+  $_current_default_file = join_path($_pkg_dir, "data", "private", "default_missions", $mission_db, "default.json");
+  $_legacy_default_files = glob(join_path($_pkg_dir, "data", "private", "legacy_default_missions", "default.*.json"));
+  $_stored = $db->read("default");
+  $_current = json_decode(@file_get_contents($_current_default_file), true);
+  if ($_stored["success"] && is_array($_current) && isset($_current["_data"]["blocks"])) {
+    foreach ($_legacy_default_files as $_legacy_file) {
+      $_legacy = json_decode(@file_get_contents($_legacy_file), true);
+      // loose comparison: same keys and values, regardless of key order
+      if (isset($_legacy["_data"]["blocks"]) && $_stored["data"]["blocks"] == $_legacy["_data"]["blocks"]) {
+        $_res = $db->write("default", $_current["_data"]);
+        if (!$_res["success"]) {
+          error_log("Could not update the default mission: " . json_encode($_res["data"]));
+        }
+        break;
+      }
+    }
+  }
+}
 
 // open load modal if no mission was given
 if ($db->size() > 0 && is_null($mission_name)) {
@@ -125,6 +154,11 @@ if ($load_mission) {
       'Duckiebot_KeyboardController.php',
       'Duckiebot_Twist2DStamped.php',
       'Duckiebot_LEDController.php',
+      'Duckiebot_DTPS_Camera.php',
+      'Duckiebot_DTPS_KeyboardController.php',
+      'Duckiebot_DTPS_LEDController.php',
+      'Duckiebot_DTPS_Speed.php',
+      'Duckiebot_DTPS_WheelsPWM.php',
     ] as $renderer_file) {
       $renderer_path = join_path($pkg_blocks_dir, $renderer_file);
       if (is_string($renderer_path) && file_exists($renderer_path)) {
@@ -159,31 +193,33 @@ if ($load_mission) {
     }
     // Stale mission DBs (pre-teleop defaults) omit the on-page controller.
     // Always surface it so teleop is available without re-running post_update.
+    // The DTPS blocks are injected (they work with or without a ROS stack);
+    // missions that already carry the ROS versions are left alone.
     $has_keyboard_controller = false;
     $has_led_controller = false;
     foreach ($mission_control_grid['blocks'] as $block) {
       $renderer = $block['renderer'] ?? '';
-      if ($renderer === 'Duckiebot_KeyboardController') {
+      if ($renderer === 'Duckiebot_KeyboardController' || $renderer === 'Duckiebot_DTPS_KeyboardController') {
         $has_keyboard_controller = true;
       }
-      if ($renderer === 'Duckiebot_LEDController') {
+      if ($renderer === 'Duckiebot_LEDController' || $renderer === 'Duckiebot_DTPS_LEDController') {
         $has_led_controller = true;
       }
     }
+    $camera_renderers = ['SensorMsgs_CompressedImage', 'Duckiebot_DTPS_Camera'];
     if (!$has_keyboard_controller) {
       $kc_block = [
         'shape' => ['rows' => 3, 'cols' => 8],
-        'renderer' => 'Duckiebot_KeyboardController',
+        'renderer' => 'Duckiebot_DTPS_KeyboardController',
         'title' => 'Keyboard Controller',
         'subtitle' => 'WASD / D-pad · IMU · ToF · wheels',
         'args' => [
-          'ros_hostname' => '',
-          'hz' => 50,
+          'hz' => 20,
         ],
       ];
       $insert_at = count($mission_control_grid['blocks']);
       foreach ($mission_control_grid['blocks'] as $i => $block) {
-        if (($block['renderer'] ?? '') === 'SensorMsgs_CompressedImage') {
+        if (in_array($block['renderer'] ?? '', $camera_renderers)) {
           $insert_at = $i + 1;
           break;
         }
@@ -194,16 +230,15 @@ if ($load_mission) {
     if (!$has_led_controller) {
       $led_block = [
         'shape' => ['rows' => 2, 'cols' => 8],
-        'renderer' => 'Duckiebot_LEDController',
+        'renderer' => 'Duckiebot_DTPS_LEDController',
         'title' => 'LED Colours',
         'subtitle' => 'Front / back · presets · live publish',
-        'args' => [
-          'ros_hostname' => '',
-        ],
+        'args' => [],
       ];
       $insert_at = count($mission_control_grid['blocks']);
       foreach ($mission_control_grid['blocks'] as $i => $block) {
-        if (($block['renderer'] ?? '') === 'Duckiebot_KeyboardController') {
+        $renderer = $block['renderer'] ?? '';
+        if ($renderer === 'Duckiebot_KeyboardController' || $renderer === 'Duckiebot_DTPS_KeyboardController') {
           $insert_at = $i + 1;
           break;
         }
@@ -219,7 +254,8 @@ if ($load_mission) {
         $renderer = $block['renderer'] ?? '';
         return $renderer !== 'Duckiebot_KeyboardController'
           && $renderer !== 'Duckiebot_LEDController'
-          && $renderer !== 'Duckiebot_Twist2DStamped';
+          && $renderer !== 'Duckiebot_Twist2DStamped'
+          && strpos($renderer, 'Duckiebot_DTPS_') !== 0;
       }
     ));
   }
@@ -227,9 +263,18 @@ if ($load_mission) {
   $_SESSION['_VEHICLE_LAST_MISSION'] = $mission_name;
 }
 
+// blocks named `Duckiebot_DTPS_*` read the robot's DTPS switchboard, all others use rosbridge
+$is_dtps_block = function ($block) {
+  return strpos($block['renderer'] ?? '', 'Duckiebot_DTPS_') === 0;
+};
+$uses_ros = false;
 $is_multi_robot_mission = false;
 $robots = [];
 for ($i = 0; $i < count($mission_control_grid['blocks']); $i++) {
+  if ($is_dtps_block($mission_control_grid['blocks'][$i])) {
+    continue;
+  }
+  $uses_ros = true;
   if (empty($mission_control_grid['blocks'][$i]['args']['ros_hostname'])) {
     $mission_control_grid['blocks'][$i]['args']['ros_hostname'] = Duckiebot::getBrowserRobotHostname();
   }
@@ -375,7 +420,7 @@ foreach ([
 // A bare event follows the browser host (localhost) and never fires when the
 // mission opens vedrone24.local.
 $bridge_pill_events = [];
-if (!$is_multi_robot_mission) {
+if ($uses_ros && !$is_multi_robot_mission) {
     $pill_hosts = array_values(array_unique(array_filter($robots, function ($host) {
         return is_string($host) && $host !== '';
     })));
@@ -397,7 +442,25 @@ if (!$is_multi_robot_mission) {
     }
 }
 ?>
+<script src="<?php echo Core::getJSscriptURL('cbor.min.js', 'duckietown_duckiebot'); ?>"></script>
+<script src="<?php echo Core::getJSscriptURL('dtps_client.js', 'duckietown_duckiebot'); ?>"></script>
+
 <script type="text/javascript">
+  // registry of the blocks' live charts; created right away (not on document ready) because blocks
+  // that do not wait for a ROS connection (e.g., the DTPS ones) register in their own ready handlers,
+  // which run before this one
+  window.mission_control_page_blocks_data = window.mission_control_page_blocks_data || {};
+
+  <?php if (!$uses_ros && !$is_multi_robot_mission) { ?>
+  // the mission only uses DTPS blocks: show the status of the robot's DTPS switchboard
+  DTPS.client(<?php echo json_encode($vehicle_name) ?>).index().then(function () {
+    robot_set_bridge_status('ok', '<i class="fa fa-check-circle" aria-hidden="true"></i> Switchboard connected');
+  }).catch(function (error) {
+    console.log('Error connecting to the DTPS switchboard: ', error);
+    robot_set_bridge_status('bad', '<i class="fa fa-times-circle" aria-hidden="true"></i> Switchboard error');
+  });
+  <?php } ?>
+
   // Desktop Chrome drops ws://hostname:9001 when this dashboard is the page
   // origin (for example :8081). Rewrite only those local URLs to /rosbridge.
   // device-proxy serves /dashboard/ and does not forward the websocket
@@ -464,10 +527,6 @@ if (!$is_multi_robot_mission) {
         );
       }
     });
-  });
-
-  $(document).ready(function() {
-    window.mission_control_page_blocks_data = {};
   });
 
   $(window).on('MISSION_CONTROL_MENU_SAVE', function(evt, mission_name, mission_json){
