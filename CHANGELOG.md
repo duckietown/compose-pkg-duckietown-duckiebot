@@ -1,3 +1,9 @@
+## 1.6.0 (December 15, 2026)
+  - Merge pull request #13 from duckietown/DTSW-8491-dashboard-over-dtps
+  - fix(teleop): do not report the initial status from the constructor
+  - fix(mission-control): draw the DTPS speed gauge track and signed labels
+  - feat(dashboard): read and drive the robot over DTPS instead of ROS
+
 ## 1.5.8 (November 24, 2026)
   - fix(DTSW-8240): address PR #15 review blockers for the robot UI redesign
   - fix(DTSW-8240): Read the Duckiedrone Overview battery from MAVROS.
