@@ -1,3 +1,7 @@
+## 1.6.1 (December 28, 2026)
+  - Merge pull request #16 from duckietown/DTSW-7435-Calibrations-page-shows-error-next-to-Completed
+  - fix(calibrations): show a backup list error under Cloud Backups
+
 ## 1.6.0 (December 15, 2026)
   - Merge pull request #13 from duckietown/DTSW-8491-dashboard-over-dtps
   - fix(teleop): do not report the initial status from the constructor
