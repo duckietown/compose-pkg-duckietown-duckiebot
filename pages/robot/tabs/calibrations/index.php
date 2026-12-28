@@ -332,7 +332,7 @@ $open_calibration = "camera_intrinsic";
     }
     
     function _on_backups_list_error (calib_type, _) {
-        $('#{0}_{1}'.format([calib_type, 'exists'])).html("(error)");
+        $('#{0}_{1}'.format([calib_type, 'backups_table'])).html("<tr><td colspan='5' class='text-center'>(error)</td></tr>");
     }
     
     function _load_backups (calib_type) {
